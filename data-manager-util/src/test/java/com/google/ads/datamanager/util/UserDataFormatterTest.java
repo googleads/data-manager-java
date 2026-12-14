@@ -16,10 +16,12 @@ package com.google.ads.datamanager.util;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import com.google.ads.datamanager.util.UserDataFormatter.Encoding;
 import com.google.common.io.BaseEncoding;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.function.Function;
 import org.junit.Test;
 
@@ -165,6 +167,39 @@ public class UserDataFormatterTest {
         "Contains suffix character 'cpa' in the middle",
         "lacparm",
         formatter.formatFamilyName("lacparm"));
+    assertEquals("quinn", formatter.formatFamilyName("Quinn III"));
+    assertEquals("quinn", formatter.formatFamilyName("Quinn IV"));
+    assertEquals("quinn", formatter.formatFamilyName("Quinn V"));
+    assertEquals("quinnvi", formatter.formatFamilyName("Quinnvi"));
+    assertEquals("quinn", formatter.formatFamilyName("Quinn jr. , sr."));
+    assertEquals("quinn", formatter.formatFamilyName("Quinn jr.  , sr."));
+    assertEquals("quinn", formatter.formatFamilyName("Quinn , jr."));
+    assertEquals(
+        "quinn",
+        formatter.formatFamilyName(
+            "Quinn, Jr., Sr., 2nd, 3rd, II, III, IV, V, VI, CPA, DC, DDS, VM, JD, MD, PhD"));
+  }
+
+  @Test
+  public void testFormatFamilyName_largeStackedSuffixes_completesInLinearTime() {
+    String stackedSuffixes = "x" + String.join("", Collections.nCopies(10000, " ii"));
+    long startNanos = System.nanoTime();
+    String formatted = formatter.formatFamilyName(stackedSuffixes);
+    long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+
+    assertEquals("x", formatted);
+    assertTrue("Expected < 2000 ms, took " + elapsedMs + " ms", elapsedMs < 2000);
+  }
+
+  @Test
+  public void testFormatFamilyName_stackedSuffixesWithNonMatchingTail_doesNotBacktrack() {
+    String adversarial = "x" + String.join("", Collections.nCopies(500, " jr.  ")) + "zzz";
+    long startNanos = System.nanoTime();
+    String formatted = formatter.formatFamilyName(adversarial);
+    long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+
+    assertEquals(adversarial, formatted);
+    assertTrue("Expected < 2000 ms, took " + elapsedMs + " ms", elapsedMs < 2000);
   }
 
   @Test

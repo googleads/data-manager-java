@@ -82,10 +82,11 @@ public class UserDataFormatter {
   private static final Pattern GIVEN_NAME_PREFIX_PATTERN =
       Pattern.compile("(?:mr|mrs|ms|dr)\\.(?:\\s|$)");
 
-  /** Pattern that matches all suffixes for a family name. */
-  private static final Pattern FAMILY_NAME_SUFFIX_PATTERN =
-      Pattern.compile(
-          "(?:,\\s*|\\s+)(?:jr\\.|sr\\.|2nd|3rd|ii|iii|iv|v|vi|cpa|dc|dds|vm|jd|md|phd)\\s?$");
+  /** Family name suffixes ordered by descending length so longer matches take precedence. */
+  private static final String[] FAMILY_NAME_SUFFIXES = {
+    "iii", "jr.", "sr.", "2nd", "3rd", "cpa", "dds", "phd", "ii", "iv", "vi", "dc", "vm", "jd",
+    "md", "v",
+  };
 
   /** Pattern that matches all uppercase characters. */
   private static final Pattern ALL_UPPERCASE_CHARS_PATTERN = Pattern.compile("^[A-Z]+$");
@@ -223,13 +224,50 @@ public class UserDataFormatter {
     Preconditions.checkArgument(!familyName.isEmpty(), "Empty or blank family name");
     familyName = familyName.toLowerCase(LOCALE);
 
-    // Uses a loop to handle the case where there are multiple suffixes, such as ", Jr., DDS".
-    Matcher matcher;
-    while ((matcher = FAMILY_NAME_SUFFIX_PATTERN.matcher(familyName)).find()) {
-      familyName = matcher.replaceAll("");
-    }
+    familyName = stripTrailingFamilyNameSuffixes(familyName);
     Preconditions.checkArgument(!familyName.isEmpty(), "Family name consists solely of a suffix");
     return familyName;
+  }
+
+  /**
+   * Strips all trailing family name suffixes in a single linear backward pass to avoid quadratic
+   * regex scans and backtracking.
+   */
+  private static String stripTrailingFamilyNameSuffixes(String familyName) {
+    Matcher whitespaceMatcher = WHITESPACE_PATTERN.matcher(familyName);
+    int end = familyName.length();
+    while (end > 0) {
+      int suffixEnd = end;
+      while (suffixEnd > 0 && whitespaceMatcher.region(suffixEnd - 1, suffixEnd).matches()) {
+        suffixEnd--;
+      }
+      String matchedSuffix = null;
+      for (String suffix : FAMILY_NAME_SUFFIXES) {
+        int start = suffixEnd - suffix.length();
+        if (start >= 0 && familyName.regionMatches(start, suffix, 0, suffix.length())) {
+          matchedSuffix = suffix;
+          break;
+        }
+      }
+      if (matchedSuffix == null) {
+        break;
+      }
+
+      int suffixStart = suffixEnd - matchedSuffix.length();
+      int sepStart = suffixStart;
+      while (sepStart > 0 && whitespaceMatcher.region(sepStart - 1, sepStart).matches()) {
+        sepStart--;
+      }
+
+      if (sepStart > 0 && familyName.charAt(sepStart - 1) == ',') {
+        end = sepStart - 1;
+      } else if (sepStart < suffixStart) {
+        end = sepStart;
+      } else {
+        break;
+      }
+    }
+    return familyName.substring(0, end).trim();
   }
 
   /**
